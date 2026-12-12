@@ -43,6 +43,23 @@ class LiteLLMProxyTests(unittest.TestCase):
         self.assertNotIn("input", request["body"])
         self.assertEqual(request["body"]["messages"][0]["content"], "hi")
 
+    def test_callback_gives_every_request_the_same_output_budget(self) -> None:
+        source = litellm_proxy._callback_source()
+        custom_logger = types.ModuleType("litellm.integrations.custom_logger")
+
+        class CustomLogger:
+            pass
+
+        custom_logger.CustomLogger = CustomLogger
+        sys.modules["litellm.integrations.custom_logger"] = custom_logger
+        namespace: dict[str, object] = {}
+        with patch.dict("os.environ", {"FORTBENCH_LITELLM_LOG": "/tmp/fortbench-test-log.jsonl"}):
+            exec(source, namespace)
+        equal = namespace["_equal_output_budget"]
+        self.assertEqual(equal({"messages": [], "max_completion_tokens": 16384}), {"messages": [], "max_tokens": 32768})
+        self.assertEqual(equal({"messages": [], "max_tokens": 4096})["max_tokens"], 32768)
+        self.assertEqual(equal({"input": "hi"})["max_output_tokens"], 32768)
+
     def test_callback_writer_serializes_concurrent_jsonl_appends(self) -> None:
         source = litellm_proxy._callback_source()
         custom_logger = types.ModuleType("litellm.integrations.custom_logger")
