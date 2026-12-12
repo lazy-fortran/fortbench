@@ -1,6 +1,6 @@
 # Agents
 
-FortBench ships six adapter classes (`fortbench/adapters.py`):
+FortBench ships nine adapter classes (`fortbench/adapters.py`):
 
 - **Codex** -- cloud (gpt-5.4 family) and local profiles (`-p local` via
   llama.cpp Responses API). Used for both cloud baselines and most
@@ -11,6 +11,16 @@ FortBench ships six adapter classes (`fortbench/adapters.py`):
 - **Qwen Code** -- local, Qwen Code CLI.
 - **Vibe** -- local, Mistral Vibe CLI for Devstral models.
 - **aider** -- local or cloud.
+- **Hackl** -- the [Hackl](https://github.com/computor-org/hackl) CLI in agent
+  mode (sandboxed commands, auto-approved with `--yes`); local rows use the
+  proxy endpoint, cloud rows Hackl's Codex backend.
+- **pi** -- the pi coding agent in print mode; local rows get a one-provider
+  `models.json`, cloud rows use pi's OpenAI login.
+- **mini** -- mini-swe-agent, bash only, LiteLLM against the proxy.
+
+`suites/harnesses/` holds one suite per harness and model, and
+`scripts/run-harness-matrix.sh smoke|full OUTPUT_DIR` runs them side by side so
+all harnesses share an endpoint under the same load.
 
 The 20-task corpus comparisons in the published matrix exercise
 **Codex**, **Claude**, and **OpenCode**; the other three remain

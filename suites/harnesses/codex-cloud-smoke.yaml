@@ -1,0 +1,15 @@
+# One harness per suite, so several harnesses can run side by side against
+# the same endpoint, each with its own output folder and proxy port
+# (FORTBENCH_LITELLM_PROXY_PORT).
+name: codex-cloud-smoke
+cloud_parallelism: 1
+tasks:
+  - ../tasks/corpus-20-v1/datetime-fortran-74-seconds-since-epoch/task.yaml
+rows:
+  - name: codex-cloud
+    adapter: codex
+    model: ${FORTBENCH_CLOUD_MODEL}
+    provider_class: cloud
+    budget_tier: fixed/default
+    stage_budget_seconds: [3600, 3600, 3600]
+    run_judges: false

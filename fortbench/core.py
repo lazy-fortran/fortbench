@@ -957,6 +957,13 @@ def load_suite(path: Path) -> tuple[dict, list[dict]]:
     unknown = excluded - {task["id"] for task in task_defs}
     if unknown:
         raise ValueError(f"suite excludes unknown task IDs: {sorted(unknown)}")
+    # A row may name its models through the environment, like its endpoint.
+    for row in suite.get("rows", []):
+        for key in ("model", "local_served_model_name"):
+            if isinstance(row.get(key), str) and "$" in row[key]:
+                row[key] = os.path.expandvars(row[key])
+                if "$" in row[key]:
+                    raise RuntimeError(f"row {row.get('name')} {key} references an unset environment variable")
     return suite, task_defs
 
 
