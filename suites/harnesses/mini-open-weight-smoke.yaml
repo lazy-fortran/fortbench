@@ -4,7 +4,7 @@
 name: mini-open-weight-smoke
 cloud_parallelism: 0
 tasks:
-  - ../tasks/corpus-20-v1/datetime-fortran-74-seconds-since-epoch/task.yaml
+  - ../tasks/corpus-20-v2/datetime-fortran-74-seconds-since-epoch/task.yaml
 rows:
   - name: mini-open-weight
     adapter: mini

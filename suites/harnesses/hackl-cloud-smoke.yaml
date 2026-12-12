@@ -4,7 +4,7 @@
 name: hackl-cloud-smoke
 cloud_parallelism: 1
 tasks:
-  - ../tasks/corpus-20-v1/datetime-fortran-74-seconds-since-epoch/task.yaml
+  - ../tasks/corpus-20-v2/datetime-fortran-74-seconds-since-epoch/task.yaml
 rows:
   - name: hackl-cloud
     adapter: hackl

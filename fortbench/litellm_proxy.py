@@ -362,7 +362,24 @@ def _write(record):
             os.close(fd)
 
 
+def _flatten_tools(tools):
+    # Codex groups some tools as {"type": "namespace", "tools": [...]}, which
+    # only the Responses API knows; chat-only servers get the plain functions.
+    flat = []
+    for tool in tools:
+        if isinstance(tool, dict) and tool.get("type") == "namespace" and isinstance(tool.get("tools"), list):
+            flat.extend(item for item in tool["tools"] if isinstance(item, dict))
+        else:
+            flat.append(tool)
+    return flat
+
+
 class FortbenchLogger(CustomLogger):
+    async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
+        if isinstance(data, dict) and isinstance(data.get("tools"), list):
+            data["tools"] = _flatten_tools(data["tools"])
+        return data
+
     def log_pre_api_call(self, model, messages, kwargs):
         _write(_build_request_start(model, messages, kwargs))
 
@@ -408,9 +425,13 @@ def _config_yaml(row: dict) -> str:
         "model_list:",
         f"  - model_name: {json.dumps(model_name)}",
         "    litellm_params:",
-        f"      model: {json.dumps('openai/' + upstream_model)}",
+        # custom_openai makes LiteLLM answer /v1/responses through the
+        # upstream's chat completions, for Codex against chat-only servers.
+        f"      model: {json.dumps(str(row.get('upstream_provider') or 'openai') + '/' + upstream_model)}",
         f"      api_base: {json.dumps(_upstream_base_url(row))}",
         f"      api_key: {json.dumps(api_key)}",
+        # Codex sends client_metadata, which chat completions reject.
+        *(['      additional_drop_params: ["client_metadata"]'] if row.get("upstream_provider") == "custom_openai" else []),
         "litellm_settings:",
         "  telemetry: false",
         "  drop_params: true",

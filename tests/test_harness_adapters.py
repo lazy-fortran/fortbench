@@ -90,5 +90,29 @@ class HarnessSuiteTests(unittest.TestCase):
         self.assertEqual(suite["rows"][0]["model"], "gpt-6-luna")
 
 
+
+
+class ProxyConfigTests(unittest.TestCase):
+    def test_a_row_can_route_responses_through_chat_completions(self) -> None:
+        from fortbench.litellm_proxy import _config_yaml
+        row = {"local_served_model_name": "flash", "endpoint": "http://h:8090/v1", "upstream_provider": "custom_openai"}
+        self.assertIn('model: "custom_openai/flash"', _config_yaml(row))
+        self.assertIn('additional_drop_params: ["client_metadata"]', _config_yaml(row))
+        self.assertIn('model: "openai/flash"', _config_yaml({**row, "upstream_provider": None}))
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProxyHookTests(unittest.TestCase):
+    def test_codex_namespace_tools_reach_chat_servers_as_plain_functions(self) -> None:
+        import asyncio
+        import os
+        from fortbench.litellm_proxy import _callback_source
+        namespace = {}
+        with patch.dict(os.environ, {"FORTBENCH_LITELLM_LOG": os.devnull}):
+            exec(compile(_callback_source(), "fortbench_callback", "exec"), namespace)
+        data = {"tools": [{"type": "function", "name": "exec_command"}, {"type": "namespace", "name": "goals", "tools": [{"type": "function", "name": "get_goal"}]}]}
+        result = asyncio.run(namespace["FortbenchLogger"]().async_pre_call_hook(None, None, data, "aresponses"))
+        self.assertEqual([tool["name"] for tool in result["tools"]], ["exec_command", "get_goal"])
