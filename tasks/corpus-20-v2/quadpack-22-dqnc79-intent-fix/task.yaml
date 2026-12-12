@@ -18,7 +18,7 @@ tags:
   - pre-copilot
 timeout_minutes: 10
 setup_commands:
-  - sed -i '' 's/\[\[ test \]\]/[[test]]/g' fpm.toml
+  - perl -pi -e 's/\[\[ test \]\]/[[test]]/g' fpm.toml
   - fpm build
 acceptance_commands:
   - python3 {task_dir}/validate.py {workspace}

@@ -13,14 +13,13 @@ def newest(paths):
 
 PROGRAM = r"""program check_key_path
  use tomlf, only: toml_table, toml_error, toml_loads, &
-                     get_value, set_value, toml_path, toml_path_t
+                     get_value, set_value, toml_path
   implicit none
 
   type(toml_table), allocatable :: table
   type(toml_error), allocatable :: error
   character(len=:), allocatable :: host_str, readback
   integer :: port_val, stat
-  type(toml_path_t) :: path
   character(len=*), parameter :: doc = &
     '[server]' // new_line('a') // &
     'host = "localhost"' // new_line('a') // &
