@@ -18,6 +18,13 @@ FortBench ships nine adapter classes (`fortbench/adapters.py`):
   `models.json`, cloud rows use pi's OpenAI login.
 - **mini** -- mini-swe-agent, bash only, LiteLLM against the proxy.
 
+Every task names its upstream pull request, so an agent with network access can
+fetch the fix (Codex did, with `curl`). Hackl and Codex therefore run their
+commands without network: Hackl with `HACKL_SANDBOX_NETWORK=0`, Codex in its
+`workspace-write` sandbox with `network_access=false`. pi, OpenCode and
+mini-swe-agent have no command sandbox, so their rows can still reach the
+network, and a solved task there needs a look at the trajectory.
+
 `suites/harnesses/` holds one suite per harness and model, and
 `scripts/run-harness-matrix.sh smoke|full OUTPUT_DIR` runs them side by side so
 all harnesses share an endpoint under the same load.

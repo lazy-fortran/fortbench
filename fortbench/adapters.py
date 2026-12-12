@@ -1010,7 +1010,12 @@ class CodexAdapter(BaseAdapter):
             command.extend(["-c", f'model_reasoning_effort="{reasoning_effort}"'])
         command.extend([
             "exec",
-            "--dangerously-bypass-approvals-and-sandbox",
+            # Commands write the workspace and temp folders and get no
+            # network: the upstream fix is one curl away.
+            "--sandbox",
+            "workspace-write",
+            "-c",
+            "sandbox_workspace_write.network_access=false",
             "--cd",
             str(workspace),
             "--ephemeral",
@@ -1129,6 +1134,8 @@ class HacklAdapter(BaseAdapter):
             "XDG_RUNTIME_DIR": str(home / ".run"),
             "XDG_CACHE_HOME": str(home / ".cache"),
             "GIT_CONFIG_GLOBAL": str(_write_benchmark_git_config(home, workspace)),
+            # Agent commands get no network: the upstream fix is one curl away.
+            "HACKL_SANDBOX_NETWORK": "0",
         }
         # --json logs every event, tool calls and their results included.
         command = [os.environ.get("FORTBENCH_HACKL_BIN") or shutil.which("hackl") or "hackl", "--yes", "--json", "--mode", row.get("hackl_mode", "agent"), "--cwd", str(workspace), "--no-color"]
