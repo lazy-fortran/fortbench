@@ -1200,7 +1200,9 @@ class PiAdapter(HacklAdapter):
         agent_dir = home / ".pi" / "agent"
         agent_dir.mkdir(parents=True, exist_ok=True)
         # JSON mode logs every message, tool calls and their results included.
-        command = [os.environ.get("FORTBENCH_PI_BIN") or shutil.which("pi") or "pi", "-p", "--no-session", "--mode", "json"]
+        # Without --no-context-files pi reads every AGENTS.md above the run folder,
+        # which hands it the benchmark host's own instructions.
+        command = [os.environ.get("FORTBENCH_PI_BIN") or shutil.which("pi") or "pi", "-p", "--no-session", "--no-context-files", "--mode", "json"]
         if _is_local_benchmark_row(row):
             served = str(row.get("local_served_model_name") or row.get("model") or "qwen")
             models = {"providers": {"fortbench": {

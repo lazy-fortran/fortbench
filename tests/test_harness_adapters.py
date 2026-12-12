@@ -62,6 +62,7 @@ class HarnessAdapterTests(unittest.TestCase):
         self.assertEqual(list(models["providers"]), ["fortbench"])
         self.assertEqual(command[command.index("--provider") + 1], "fortbench")
         self.assertIn("-p", command)
+        self.assertIn("--no-context-files", command)
 
     def test_pi_cloud_row_names_the_openai_provider(self, run: MagicMock, *_mocks) -> None:
         self.stage(PiAdapter(), CLOUD_ROW)
