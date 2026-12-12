@@ -1142,6 +1142,9 @@ class HacklAdapter(BaseAdapter):
         if _is_local_benchmark_row(row):
             command += ["--endpoint", _local_server_base_url(row), "--model", str(row.get("local_served_model_name") or row.get("model") or "qwen")]
             extra["HACKL_API_KEY"] = _local_api_key()
+            # The same window the Codex and OpenCode rows get, since Hackl reads
+            # it only from llama.cpp and would fall back to 32k here.
+            extra["HACKL_MAX_CONTEXT_TOKENS"] = "131072"
         else:
             codex_home = home / ".codex"
             codex_home.mkdir(parents=True, exist_ok=True)
