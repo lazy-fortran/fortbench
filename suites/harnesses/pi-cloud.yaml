@@ -1,0 +1,34 @@
+# One harness per suite, so several harnesses can run side by side against
+# the same endpoint, each with its own output folder and proxy port
+# (FORTBENCH_LITELLM_PROXY_PORT).
+name: pi-cloud
+cloud_parallelism: 3
+tasks:
+  - ../tasks/corpus-20-v2/bspline-41-extrapolation-fix/task.yaml
+  - ../tasks/corpus-20-v2/csv-fortran-21-real32-support/task.yaml
+  - ../tasks/corpus-20-v2/datetime-fortran-74-seconds-since-epoch/task.yaml
+  - ../tasks/corpus-20-v2/dop853-10-dense-output-step-size/task.yaml
+  - ../tasks/corpus-20-v2/json-fortran-454-get-path-array/task.yaml
+  - ../tasks/corpus-20-v2/json-fortran-479-remove-pointer-fix/task.yaml
+  - ../tasks/corpus-20-v2/json-fortran-504-exported-target/task.yaml
+  - ../tasks/corpus-20-v2/json-fortran-570-trailing-comma/task.yaml
+  - ../tasks/corpus-20-v2/minpack-29-c-api-export/task.yaml
+  - ../tasks/corpus-20-v2/minpack-42-meson-build/task.yaml
+  - ../tasks/corpus-20-v2/quadpack-22-dqnc79-intent-fix/task.yaml
+  - ../tasks/corpus-20-v2/rklib-19-rkssp43-rkls54/task.yaml
+  - ../tasks/corpus-20-v2/roots-fortran-27-rbp-method/task.yaml
+  - ../tasks/corpus-20-v2/stdlib-1263-str2num-long-mantissa/task.yaml
+  - ../tasks/corpus-20-v2/stdlib-543-string-concat/task.yaml
+  - ../tasks/corpus-20-v2/stdlib-600-iomsg-save-npy/task.yaml
+  - ../tasks/corpus-20-v2/test-drive-18-fetch-no-ctest-leak/task.yaml
+  - ../tasks/corpus-20-v2/test-drive-42-junit-xml/task.yaml
+  - ../tasks/corpus-20-v2/toml-f-104-key-path-api/task.yaml
+  - ../tasks/corpus-20-v2/toml-f-55-escape-set-value/task.yaml
+rows:
+  - name: pi-cloud
+    adapter: pi
+    model: ${FORTBENCH_CLOUD_MODEL}
+    provider_class: cloud
+    budget_tier: fixed/default
+    stage_budget_seconds: [3600, 3600, 3600]
+    run_judges: false

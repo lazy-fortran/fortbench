@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shlex
 import shutil
+import tempfile
 import signal
 import subprocess
 import time
@@ -764,7 +766,33 @@ def _terminate_process(
     return "; ".join(notes) if notes else None
 
 
+def _json_lines(stdout: str):
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            yield json.loads(line)
+        except Exception:
+            continue
+
+
 def _extract_text(agent: str, stdout: str, stderr: str) -> str:
+    name = Path(agent).name
+    if name == "hackl":
+        done = [event.get("content", "") for event in _json_lines(stdout) if event.get("type") == "done"]
+        errors = [event.get("message", "") for event in _json_lines(stdout) if event.get("type") == "error"]
+        return (done or errors or [stdout.strip() or stderr.strip()])[-1]
+    if name == "pi":
+        last = ""
+        for event in _json_lines(stdout):
+            message = event.get("message") if event.get("type") == "message_end" else None
+            if isinstance(message, dict) and message.get("role") == "assistant":
+                parts = message.get("content")
+                if isinstance(parts, list):
+                    text = "".join(part.get("text", "") for part in parts if isinstance(part, dict) and part.get("type") == "text")
+                    last = text or last
+        return last or stdout.strip() or stderr.strip()
     if agent == "opencode":
         try:
             last = None
@@ -1069,6 +1097,142 @@ class AiderAdapter(BaseAdapter):
         return _run_command(command, workspace, timeout_seconds)
 
 
+def _local_api_key() -> str:
+    # The proxy rejects an empty credential, so keyless rows send a placeholder.
+    return proxy_master_key() or "fortbench"
+
+
+def _isolated_home(run_dir: Path, agent: str) -> Path:
+    # Under /tmp, so sandboxed agents (Hackl's bubblewrap or Seatbelt keeps the
+    # workspace and the temp folders writable) can still write caches there.
+    key = hashlib.sha256(str(run_dir).encode()).hexdigest()[:12]
+    home = Path(tempfile.gettempdir()) / "fortbench-homes" / f"{agent}-{key}"
+    home.mkdir(parents=True, exist_ok=True)
+    return home
+
+
+class HacklAdapter(BaseAdapter):
+    """Hackl CLI in agent mode: sandboxed commands, auto-approved with --yes.
+
+    Local rows talk to the proxy's OpenAI-compatible endpoint; other rows use
+    Hackl's Codex backend (ChatGPT login) with the row's model. HOME and the XDG
+    folders are fresh, so no user instructions, skills or MCP servers leak in.
+    """
+
+    name = "hackl"
+
+    def stage(self, stage_index: int, prompt: str, workspace: Path, run_dir: Path, row: dict, timeout_seconds: int) -> AgentResponse:
+        home = _isolated_home(run_dir, "hackl")
+        extra = {
+            "XDG_CONFIG_HOME": str(home / ".config"),
+            "XDG_STATE_HOME": str(home / ".local" / "state"),
+            "XDG_RUNTIME_DIR": str(home / ".run"),
+            "XDG_CACHE_HOME": str(home / ".cache"),
+            "GIT_CONFIG_GLOBAL": str(_write_benchmark_git_config(home, workspace)),
+        }
+        # --json logs every event, tool calls and their results included.
+        command = [os.environ.get("FORTBENCH_HACKL_BIN") or shutil.which("hackl") or "hackl", "--yes", "--json", "--mode", row.get("hackl_mode", "agent"), "--cwd", str(workspace), "--no-color"]
+        if _is_local_benchmark_row(row):
+            command += ["--endpoint", _local_server_base_url(row), "--model", str(row.get("local_served_model_name") or row.get("model") or "qwen")]
+            extra["HACKL_API_KEY"] = _local_api_key()
+        else:
+            codex_home = home / ".codex"
+            codex_home.mkdir(parents=True, exist_ok=True)
+            auth = Path.home() / ".codex" / "auth.json"
+            if auth.exists():
+                shutil.copy2(auth, codex_home / "auth.json")
+            extra["CODEX_HOME"] = str(codex_home)
+            command += ["--codex", "--model", str(row.get("model"))]
+        command.append(prompt)
+        env = _minimal_agent_env(home, extra)
+        env["SHELL"] = "/bin/sh"
+        return self._run(command, workspace, run_dir, stage_index, prompt, row, timeout_seconds, env)
+
+    def _run(self, command, workspace, run_dir, stage_index, prompt, row, timeout_seconds, env):
+        stage_dir = run_dir / "stages" / f"stage-{stage_index}"
+        trace_started = time.time()
+        trace_cursor = snapshot_proxy_log() if _is_local_benchmark_row(row) else None
+        response = _run_command(command, workspace, timeout_seconds, env=env)
+        summary = collect_proxy_log(stage_dir, trace_started, trace_cursor) if _is_local_benchmark_row(row) else None
+        response.protocol_summary = summary
+        response.artifacts = _write_stage_files(run_dir, stage_index, prompt, response, summary)
+        return response
+
+
+class PiAdapter(HacklAdapter):
+    """pi coding agent in print mode with a fresh agent folder.
+
+    Local rows get a one-provider models.json pointing at the proxy; other rows
+    use pi's own provider for the row's model, with the user's pi login copied.
+    """
+
+    name = "pi"
+
+    def stage(self, stage_index: int, prompt: str, workspace: Path, run_dir: Path, row: dict, timeout_seconds: int) -> AgentResponse:
+        home = _isolated_home(run_dir, "pi")
+        agent_dir = home / ".pi" / "agent"
+        agent_dir.mkdir(parents=True, exist_ok=True)
+        # JSON mode logs every message, tool calls and their results included.
+        command = [os.environ.get("FORTBENCH_PI_BIN") or shutil.which("pi") or "pi", "-p", "--no-session", "--mode", "json"]
+        if _is_local_benchmark_row(row):
+            served = str(row.get("local_served_model_name") or row.get("model") or "qwen")
+            models = {"providers": {"fortbench": {
+                "baseUrl": _local_server_base_url(row),
+                "api": "openai-completions",
+                "apiKey": _local_api_key(),
+                "compat": {"supportsDeveloperRole": False, "maxTokensField": "max_tokens"},
+                "models": [{"id": served, "name": served, "reasoning": True, "input": ["text"],
+                            "contextWindow": 131072, "maxTokens": 32768,
+                            "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}}],
+            }}}
+            (agent_dir / "models.json").write_text(json.dumps(models, indent=2) + "\n")
+            command += ["--provider", "fortbench", "--model", served]
+        else:
+            auth = Path.home() / ".pi" / "agent" / "auth.json"
+            if auth.exists():
+                shutil.copy2(auth, agent_dir / "auth.json")
+                (agent_dir / "auth.json").chmod(0o600)
+            model = str(row.get("model"))
+            # pi lists one model id under several providers; the login is OpenAI's.
+            command += ["--model", model if "/" in model else f"openai/{model}"]
+        command.append(prompt)
+        env = _minimal_agent_env(home, {
+            "PI_CODING_AGENT_DIR": str(agent_dir),
+            "GIT_CONFIG_GLOBAL": str(_write_benchmark_git_config(home, workspace)),
+        })
+        env["SHELL"] = "/bin/sh"
+        return self._run(command, workspace, run_dir, stage_index, prompt, row, timeout_seconds, env)
+
+
+class MiniSweAgentAdapter(HacklAdapter):
+    """mini-swe-agent: bash only, linear history, LiteLLM against the proxy."""
+
+    name = "mini"
+
+    def stage(self, stage_index: int, prompt: str, workspace: Path, run_dir: Path, row: dict, timeout_seconds: int) -> AgentResponse:
+        home = _isolated_home(run_dir, "mini")
+        served = str(row.get("local_served_model_name") or row.get("model") or "qwen")
+        trajectory = run_dir / "stages" / f"stage-{stage_index}" / "trajectory.json"
+        trajectory.parent.mkdir(parents=True, exist_ok=True)
+        command = [
+            os.environ.get("FORTBENCH_MINI_BIN") or shutil.which("mini") or "mini", "-y", "--exit-immediately",
+            "-m", f"openai/{served}", "-t", prompt, "-o", str(trajectory),
+            "-c", "mini.yaml",
+            "-c", f"model.model_kwargs.api_base={_local_server_base_url(row)}",
+            "-c", "model.cost_tracking=ignore_errors",
+            "-c", "agent.step_limit=0",
+            "-c", "agent.cost_limit=0",
+        ]
+        env = _minimal_agent_env(home, {
+            "OPENAI_API_KEY": _local_api_key(),
+            "MSWEA_CONFIGURED": "true",
+            "MSWEA_SILENT_STARTUP": "true",
+            "MSWEA_GLOBAL_CONFIG_DIR": str(home / ".config" / "mini-swe-agent"),
+            "GIT_CONFIG_GLOBAL": str(_write_benchmark_git_config(home, workspace)),
+        })
+        return self._run(command, workspace, run_dir, stage_index, prompt, row, timeout_seconds, env)
+
+
 def build_adapter(name: str) -> BaseAdapter:
     mapping = {
         "opencode": OpenCodeAdapter,
@@ -1077,6 +1241,9 @@ def build_adapter(name: str) -> BaseAdapter:
         "claude": ClaudeCodeAdapter,
         "codex": CodexAdapter,
         "vibe": MistralVibeAdapter,
+        "hackl": HacklAdapter,
+        "pi": PiAdapter,
+        "mini": MiniSweAgentAdapter,
     }
     adapter_cls = mapping.get(name)
     if adapter_cls is None:

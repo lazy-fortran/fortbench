@@ -37,5 +37,31 @@ inventory for provenance, but is excluded from scored comparisons because its
 acceptance command passes on both the pinned base and fixed commits. The
 published suites therefore score the remaining 19 tasks.
 
+## corpus-20-v2
+
+`tasks/corpus-20-v2/` keeps the tasks and fixtures of v1 and changes three
+things, so that every scored task is fair and the corpus does not saturate:
+
+- `roots-fortran-26-itp-method-fix` is dropped, so all 20 tasks are scored.
+- `stdlib-1263-str2num-long-mantissa` (fortran-lang/stdlib PR #1263, hard) is
+  added: `to_num` loses the exponent of numbers with a long integer part, in
+  fypp-generated parsers for four real kinds. The fix is a few lines; finding
+  it is not. The PR is from 2026.
+- Validators that take a library or module file from `build/` use the most
+  recently built one instead of the first in sort order. fpm and CMake keep a
+  build folder per flag set, so after an agent rebuilt with other flags the
+  v1 validators of eight tasks could test a stale build.
+- Two v1 tasks could not be solved by anyone, because their fixed commit
+  failed its own oracle (found by `fortbench check-task` on all tasks):
+  `toml-f-104-key-path-api` required a type `toml_path_t` that the merged
+  fix does not have (it uses `toml_path` for both), and
+  `quadpack-22-dqnc79-intent-fix` patched `fpm.toml` with macOS `sed -i ''`,
+  which fails elsewhere. The v2 validator tests the merged API, and the setup
+  uses `perl -pi -e`.
+
+`fypp` is now a declared dependency, since the stdlib tasks call it from the
+FortBench environment. The `corpus20-v2-*` suites and `suites/harnesses/` use
+v2; the v1 suites stay for comparison with published results.
+
 The legacy 10-task pilot remains frozen under `tasks/pilot/` for
 historical reference.

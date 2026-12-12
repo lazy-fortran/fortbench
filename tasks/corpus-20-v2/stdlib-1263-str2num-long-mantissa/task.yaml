@@ -1,0 +1,44 @@
+id: stdlib-1263-str2num-long-mantissa
+title: "stdlib: to_num ignores the exponent of numbers with a long integer part"
+repo_url: https://github.com/fortran-lang/stdlib.git
+issue_url: https://github.com/fortran-lang/stdlib/pull/1263
+source_pr_url: https://github.com/fortran-lang/stdlib/pull/1263
+base_commit: 3d2bd883539f1def6f8d2601d2ffc57d5729702a
+fixed_commit: 4f03b3f4136daa013039c52132150cc72289b9cd
+language: fortran
+difficulty: hard
+selection_lane: stdlib
+runner_class: macos-native
+oracle_strategy: compile-and-run
+tags:
+  - stdlib
+  - parsing
+  - floating-point
+  - fypp
+  - multi-precision
+  - post-2026
+timeout_minutes: 20
+setup_commands:
+  - PATH="{task_dir}/../../../.venv/bin:$PATH" fypp --version
+acceptance_commands:
+  - python3 {task_dir}/validate.py {workspace}
+issue_body: |
+  `to_num` from `stdlib_str2num` returns wrong values for numbers whose
+  integer part has many digits:
+
+  ```fortran
+  print *, to_num("12345678901.5e-5", 1.0_sp)            ! 12345678848.0, expected 123456.79
+  print *, to_num("1234567890123456789.5e-10", 1.0_dp)   ! 1.2345678901234568E+018, expected 123456789.01234569
+  ```
+
+  Shorter numbers such as `"1.5e3"` are read correctly. Make `to_num` read
+  such numbers correctly in every real kind it supports (sp, dp, xdp, qp),
+  without changing the results for numbers that already work.
+acceptance_hint: |
+  The validator generates `stdlib_kinds` and `stdlib_str2num` from the
+  workspace's fypp sources (fypp from FortBench's environment, with xdp and qp
+  enabled), compiles them with gfortran together with a hidden program, and
+  checks long and short numbers in all four real kinds.
+
+  The base commit is expected to fail in sp, dp and qp. The fixed commit is
+  expected to pass.
