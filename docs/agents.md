@@ -19,11 +19,12 @@ FortBench ships nine adapter classes (`fortbench/adapters.py`):
 - **mini** -- mini-swe-agent, bash only, LiteLLM against the proxy.
 
 Every task names its upstream pull request, so an agent with network access can
-fetch the fix (Codex did, with `curl`). Hackl and Codex therefore run their
-commands without network: Hackl with `HACKL_SANDBOX_NETWORK=0`, Codex in its
-`workspace-write` sandbox with `network_access=false`. pi, OpenCode and
-mini-swe-agent have no command sandbox, so their rows can still reach the
-network, and a solved task there needs a look at the trajectory.
+fetch the fix (Codex did, with `curl`). Every local row therefore runs behind
+`fortbench/netjail.py`: the agent and every command it starts may open TCP
+connections only to the proxy port. Linux enforces this with Landlock (kernel
+6.7 or later), macOS with Seatbelt, and a host with neither does not run the
+row. Hackl's `HACKL_SANDBOX_NETWORK=0` and Codex's `network_access=false` stay
+on as a second layer.
 
 `suites/harnesses/` holds one suite per harness and model, and
 `scripts/run-harness-matrix.sh smoke|full OUTPUT_DIR` runs them side by side so

@@ -39,6 +39,15 @@ class HarnessAdapterTests(unittest.TestCase):
         self.assertTrue(env["XDG_CONFIG_HOME"].startswith(env["HOME"]))
         self.assertEqual(command[-1], "fix it")
 
+    def test_local_agents_run_behind_the_network_jail(self, run: MagicMock, *_mocks) -> None:
+        for adapter in (HacklAdapter(), PiAdapter(), MiniSweAgentAdapter()):
+            self.stage(adapter, LOCAL_ROW)
+            command = run.call_args.args[0]
+            self.assertTrue(command[2].endswith("netjail.py"), command[:4])
+            self.assertEqual(command[4], "--")
+        self.stage(HacklAdapter(), CLOUD_ROW)
+        self.assertFalse(any(part.endswith("netjail.py") for part in run.call_args.args[0]))
+
     def test_hackl_cloud_row_uses_the_codex_backend(self, run: MagicMock, *_mocks) -> None:
         self.stage(HacklAdapter(), CLOUD_ROW)
         command, env = run.call_args.args[0], run.call_args.kwargs["env"]
