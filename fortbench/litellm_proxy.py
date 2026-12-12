@@ -374,10 +374,26 @@ def _flatten_tools(tools):
     return flat
 
 
+# Every harness gets the same answer length. Codex sends none, so the
+# server's default would apply to it alone (8192 tokens on Slopgate).
+MAX_OUTPUT_TOKENS = int(os.environ.get("FORTBENCH_MAX_OUTPUT_TOKENS", "32768"))
+
+
+def _equal_output_budget(data):
+    if "messages" in data:
+        data.pop("max_completion_tokens", None)
+        data["max_tokens"] = MAX_OUTPUT_TOKENS
+    elif "input" in data:
+        data["max_output_tokens"] = MAX_OUTPUT_TOKENS
+    return data
+
+
 class FortbenchLogger(CustomLogger):
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         if isinstance(data, dict) and isinstance(data.get("tools"), list):
             data["tools"] = _flatten_tools(data["tools"])
+        if isinstance(data, dict):
+            data = _equal_output_budget(data)
         return data
 
     def log_pre_api_call(self, model, messages, kwargs):
