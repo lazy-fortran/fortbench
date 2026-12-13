@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import tempfile
 import tarfile
 import unittest
@@ -10,6 +11,7 @@ from unittest.mock import MagicMock, patch
 
 from fortbench.adapters import AgentResponse
 from fortbench.core import (
+    clone_workspace_at,
     AcceptanceResult,
     archive_row_artifacts,
     assert_local_stage_healthy,
@@ -688,6 +690,32 @@ class LocalRuntimeTests(unittest.TestCase):
         stop_call = mock_run.call_args
         self.assertIn("server_stop_llamacpp.sh", stop_call.args[0][1])
         self.assertEqual(stop_call.args[0][2], "all")
+
+
+class WorkspaceHistoryTests(unittest.TestCase):
+    def test_the_workspace_holds_no_commit_after_the_base(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            upstream, workspace = Path(tmp) / "upstream", Path(tmp) / "workspace"
+
+            def git(cwd: Path, *args: str) -> str:
+                env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+                return subprocess.run(["git", *args], cwd=str(cwd), env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+            upstream.mkdir()
+            git(upstream, "init", "-q")
+            git(upstream, "commit", "-q", "--allow-empty", "-m", "base")
+            base = git(upstream, "rev-parse", "HEAD")
+            git(upstream, "tag", "v1")
+            git(upstream, "commit", "-q", "--allow-empty", "-m", "fix")
+            fix = git(upstream, "rev-parse", "HEAD")
+            git(upstream, "tag", "v2")
+
+            clone_workspace_at(str(upstream), base, workspace)
+
+            self.assertEqual(git(workspace, "log", "--all", "--format=%H"), base)
+            self.assertEqual(git(workspace, "tag"), "v1")
+            missing = subprocess.run(["git", "cat-file", "-e", fix], cwd=str(workspace), capture_output=True)
+            self.assertNotEqual(missing.returncode, 0)
 
 
 if __name__ == "__main__":

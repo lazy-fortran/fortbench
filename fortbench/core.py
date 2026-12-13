@@ -88,6 +88,7 @@ def clone_workspace_at(repo_url: str, commit: str, workspace: Path) -> None:
         try:
             subprocess.run(["git", "clone", repo_url, str(workspace)], check=True, capture_output=True, text=True)
             subprocess.run(["git", "checkout", commit], cwd=str(workspace), check=True, capture_output=True, text=True)
+            _drop_later_history(workspace)
             return
         except subprocess.CalledProcessError as exc:
             last_error = exc
@@ -102,6 +103,21 @@ def clone_workspace_at(repo_url: str, commit: str, workspace: Path) -> None:
     raise RuntimeError(
         f"git workspace bootstrap failed for {repo_url} at {commit} after 3 attempts: {detail}"
     )
+
+
+def _drop_later_history(workspace: Path) -> None:
+    # A full clone holds the upstream fix in later commits, and an agent that
+    # runs git log --all copies it instead of solving the task.
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=str(workspace), check=True, capture_output=True, text=True).stdout
+
+    git("remote", "remove", "origin")
+    earlier_tags = {f"refs/tags/{tag}" for tag in git("tag", "--merged", "HEAD").split()}
+    for ref in git("for-each-ref", "--format=%(refname)").split():
+        if ref not in earlier_tags:
+            git("update-ref", "-d", ref)
+    git("reflog", "expire", "--expire=now", "--all")
+    git("gc", "--quiet", "--prune=now")
 
 
 def run_setup(task: dict, workspace: Path, task_dir: Path) -> list[dict]:
