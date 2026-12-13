@@ -1,11 +1,15 @@
-"""Run a command that may open TCP connections only to one local port.
+"""Run a command that may open TCP connections only to one local port and
+sees its own empty /tmp.
 
-Usage: python3 -I netjail.py <port> -- <command>...
+Usage: python3 -I netjail.py <port> <tmp-dir> -- <command>...
 
 Agents reach the model through FortBench's proxy on that port. Every other
 connection fails, so neither the agent nor its shell commands can fetch the
-upstream fix. Linux uses Landlock (kernel 6.7 or later, no root needed),
-macOS uses Seatbelt. Without either the command does not run.
+upstream fix. Runs on one host also must not see each other's scratch files,
+since an earlier run may have left the fix in /tmp. Linux binds <tmp-dir> over
+/tmp in a private mount namespace and uses Landlock for the network (kernel
+6.7 or later, no root needed). macOS uses Seatbelt, which denies /tmp and
+points TMPDIR to <tmp-dir>. Without either the command does not run.
 """
 
 import ctypes
@@ -20,6 +24,19 @@ CREATE_RULESET_VERSION = 1
 ACCESS_NET_CONNECT_TCP = 1 << 1
 RULE_NET_PORT = 2
 PR_SET_NO_NEW_PRIVS = 38
+MS_BIND, MS_REC, MS_PRIVATE = 0x1000, 0x4000, 1 << 18
+
+
+def private_tmp(tmp: str) -> None:
+    uid, gid = os.getuid(), os.getgid()
+    os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
+    for name, text in (("setgroups", "deny"), ("uid_map", f"{uid} {uid} 1"), ("gid_map", f"{gid} {gid} 1")):
+        with open(f"/proc/self/{name}", "w") as f:
+            f.write(text)
+    libc = ctypes.CDLL(None, use_errno=True)
+    for source, target, flags in ((None, b"/", MS_REC | MS_PRIVATE), (tmp.encode(), b"/tmp", MS_BIND | MS_REC)):
+        if libc.mount(source, target, None, ctypes.c_ulong(flags), None) != 0:
+            sys.exit(f"netjail: mount {target.decode()} failed: {os.strerror(ctypes.get_errno())}")
 
 
 def landlock(port: int) -> None:
@@ -42,24 +59,29 @@ def landlock(port: int) -> None:
     os.close(fd)
 
 
-def seatbelt_profile(port: int) -> str:
+def seatbelt_profile(port: int, tmp: str) -> str:
     return (
         "(version 1)(allow default)(deny network-outbound)"
         f'(allow network-outbound (remote ip "localhost:{port}"))'
         '(allow network-outbound (remote unix-socket))'
+        '(deny file-read* file-write* (subpath "/private/tmp") (subpath "/private/var/tmp"))'
+        f'(allow file-read* file-write* (subpath "{tmp}"))'
     )
 
 
 def main(argv: list[str]) -> None:
-    if len(argv) < 4 or argv[2] != "--":
+    if len(argv) < 5 or argv[3] != "--":
         sys.exit(__doc__)
-    port, command = int(argv[1]), argv[3:]
+    port, tmp, command = int(argv[1]), os.path.realpath(argv[2]), argv[4:]
+    os.makedirs(tmp, exist_ok=True)
     system = platform.system()
     if system == "Linux":
+        private_tmp(tmp)
         landlock(port)
         os.execvp(command[0], command)
     if system == "Darwin":
-        os.execv("/usr/bin/sandbox-exec", ["sandbox-exec", "-p", seatbelt_profile(port), *command])
+        os.environ["TMPDIR"] = tmp
+        os.execv("/usr/bin/sandbox-exec", ["sandbox-exec", "-p", seatbelt_profile(port, tmp), *command])
     sys.exit(f"netjail: no network sandbox on {system}")
 
 

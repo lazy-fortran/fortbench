@@ -44,7 +44,8 @@ class HarnessAdapterTests(unittest.TestCase):
             self.stage(adapter, LOCAL_ROW)
             command = run.call_args.args[0]
             self.assertTrue(command[2].endswith("netjail.py"), command[:4])
-            self.assertEqual(command[4], "--")
+            self.assertTrue(command[4].endswith(".agent-tmp"), command[:6])
+            self.assertEqual(command[5], "--")
         self.stage(HacklAdapter(), CLOUD_ROW)
         self.assertFalse(any(part.endswith("netjail.py") for part in run.call_args.args[0]))
 

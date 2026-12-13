@@ -17,6 +17,8 @@ from urllib.parse import urlparse
 
 from fortbench.litellm_proxy import collect_proxy_log, proxy_base_url, proxy_master_key, snapshot_proxy_log
 
+AGENT_TMP = ".agent-tmp"
+
 
 @dataclass
 class AgentResponse:
@@ -225,17 +227,20 @@ def _local_server_base_url(row: dict) -> str:
     return proxy_base_url()
 
 
-def _offline_command(command: list[str], row: dict) -> list[str]:
-    """Let a local row's agent connect only to the proxy.
+def _offline_command(command: list[str], row: dict, run_dir: Path) -> list[str]:
+    """Let a local row's agent connect only to the proxy and see only its own /tmp.
 
     Every task names its upstream pull request, so an agent with network can
-    fetch the fix. All harnesses get the same rule: TCP to the proxy port and
-    nothing else, for the agent and every command it starts.
+    fetch the fix, and an earlier run may have left it in the host's /tmp. All
+    harnesses get the same rule: TCP to the proxy port and nothing else, and a
+    private /tmp, for the agent and every command it starts.
     """
     if not _is_local_benchmark_row(row):
         return command
     port = urlparse(_local_server_base_url(row)).port
-    return [sys.executable, "-I", str(Path(__file__).with_name("netjail.py")), str(port), "--", *command]
+    tmp = run_dir / AGENT_TMP
+    tmp.mkdir(parents=True, exist_ok=True)
+    return [sys.executable, "-I", str(Path(__file__).with_name("netjail.py")), str(port), str(tmp), "--", *command]
 
 
 def _sudo_local_command(
@@ -891,7 +896,7 @@ class OpenCodeAdapter(BaseAdapter):
         if variant:
             command.extend(["--variant", variant])
         command.append(prompt)
-        command = _offline_command(command, row)
+        command = _offline_command(command, row, run_dir)
         if _is_local_benchmark_row(row) and env is not None:
             command = _sudo_local_command(command, launcher_dir, env)
             env = None
@@ -1042,7 +1047,7 @@ class CodexAdapter(BaseAdapter):
             command.extend(["--model", model])
         command.append("--")
         command.append(prompt)
-        command = _offline_command(command, row)
+        command = _offline_command(command, row, run_dir)
         if env is not None:
             command = _sudo_local_command(command, launcher_dir, env)
             env = None
@@ -1179,7 +1184,7 @@ class HacklAdapter(BaseAdapter):
         stage_dir = run_dir / "stages" / f"stage-{stage_index}"
         trace_started = time.time()
         trace_cursor = snapshot_proxy_log() if _is_local_benchmark_row(row) else None
-        response = _run_command(_offline_command(command, row), workspace, timeout_seconds, env=env)
+        response = _run_command(_offline_command(command, row, run_dir), workspace, timeout_seconds, env=env)
         summary = collect_proxy_log(stage_dir, trace_started, trace_cursor) if _is_local_benchmark_row(row) else None
         response.protocol_summary = summary
         response.artifacts = _write_stage_files(run_dir, stage_index, prompt, response, summary)
