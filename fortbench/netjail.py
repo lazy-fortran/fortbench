@@ -29,10 +29,13 @@ MS_BIND, MS_REC, MS_PRIVATE = 0x1000, 0x4000, 1 << 18
 
 def private_tmp(tmp: str) -> None:
     uid, gid = os.getuid(), os.getgid()
-    os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
-    for name, text in (("setgroups", "deny"), ("uid_map", f"{uid} {uid} 1"), ("gid_map", f"{gid} {gid} 1")):
-        with open(f"/proc/self/{name}", "w") as f:
-            f.write(text)
+    try:
+        os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
+        for name, text in (("setgroups", "deny"), ("uid_map", f"{uid} {uid} 1"), ("gid_map", f"{gid} {gid} 1")):
+            with open(f"/proc/self/{name}", "w") as f:
+                f.write(text)
+    except OSError as e:
+        sys.exit(f"netjail: a private /tmp needs unprivileged user namespaces ({e}); on Ubuntu set kernel.apparmor_restrict_unprivileged_userns=0")
     libc = ctypes.CDLL(None, use_errno=True)
     for source, target, flags in ((None, b"/", MS_REC | MS_PRIVATE), (tmp.encode(), b"/tmp", MS_BIND | MS_REC)):
         if libc.mount(source, target, None, ctypes.c_ulong(flags), None) != 0:
