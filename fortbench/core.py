@@ -33,6 +33,7 @@ ARCHIVE_SKIP_PREFIXES = (
     (".codex-cloud",),
     (".opencode-home",),
     (".launcher",),
+    (".agent-tmp",),
     (".codex-benchmark", ".tmp"),
     (".codex-benchmark", "tmp"),
     (".codex-benchmark", "memories"),
