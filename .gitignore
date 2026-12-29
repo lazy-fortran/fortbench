@@ -45,3 +45,4 @@ reports/operations/*.log
 llama-server.log
 run_qwen3.6.log
 *.mod
+uv.lock
